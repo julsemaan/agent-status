@@ -82,7 +82,12 @@ class CodexPluginTests(unittest.TestCase):
         cli is "current" (supports run-hook), "old" (argparse rejects run-hook) or None.
         """
         bin_dir.mkdir()
-        (bin_dir / "python3").symlink_to(sys.executable)
+        python = bin_dir / "python3"
+        if cli == "current":
+            python.write_text("#!/bin/sh\nexit 1\n")
+            python.chmod(0o755)
+        else:
+            python.symlink_to(sys.executable)
         if cli:
             run = (f'exec "{sys.executable}" "{ROOT / "agent_status.py"}" "$@"' if cli == "current"
                    else 'echo "invalid choice: run-hook" >&2; exit 2')
