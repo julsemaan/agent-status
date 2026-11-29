@@ -2,8 +2,10 @@ import contextlib
 import io
 import json
 import tempfile
+import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import agent_status
 
@@ -514,6 +516,13 @@ class AgentStatusTests(unittest.TestCase):
         self.assertEqual(agent_status._human_age("2026-06-22T11:58:00Z", now), "2m ago")
         self.assertEqual(agent_status._human_age("2026-06-22T10:00:00Z", now), "2h ago")
         self.assertEqual(agent_status._human_age("2026-06-20T12:00:00Z", now), "2d ago")
+
+    def test_cli_run_hook_execs_current_interpreter(self):
+        with mock.patch.object(agent_status.os, "execv") as execv:
+            agent_status.main(["run-hook", "/plugin/emitter.py", "hook", "--host-pid", "42"])
+        execv.assert_called_once_with(
+            sys.executable, [sys.executable, "/plugin/emitter.py", "hook", "--host-pid", "42"],
+        )
 
 
 if __name__ == "__main__":

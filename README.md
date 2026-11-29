@@ -68,9 +68,13 @@ agent-status watch
 
 OpenCode runtime appears idle as soon as plugin loads, before any prompt or session exists. Session metadata attaches later to same entry; prompts/tools set `working`, question-tool and permission events set `input-required`, open todos while idle set `submitted`, and session errors transiently set `failed`. First prompt remains durable goal across resume. Session deletion keeps process snapshot; plugin disposal removes it. Child/subagent sessions are currently excluded.
 
+### Codex CLI and Claude Code hooks
+
+Hooks run the plugin's `codex-plugin/emitter.py` with the Python of the `agent-status` command on PATH (`agent-status run-hook`). Without that command, or with one older than `run-hook`, they fall back to `python3`, which must then be Python 3.10+.
+
 ### Codex CLI integration
 
-Requires Python 3.10+, Linux or macOS, and a Codex CLI release with plugin support. Verify support with:
+Requires Linux or macOS and a Codex CLI release with plugin support. Verify support with:
 
 ```bash
 codex plugin --help
@@ -84,7 +88,7 @@ codex plugin marketplace add julsemaan/agent-status
 codex plugin add agent-status@agent-status
 ```
 
-Start Codex in any repository, open `/hooks`, and trust the agent-status hooks. Then watch from another terminal:
+Start Codex in any repository, open `/hooks`, and trust the agent-status hooks. Codex asks again whenever the hook command changes, which can happen on upgrade. Then watch from another terminal:
 
 ```bash
 agent-status watch
@@ -102,7 +106,7 @@ codex plugin marketplace remove agent-status
 
 ### Claude Code integration
 
-Requires Python 3.10+ and Claude Code on Linux or macOS. Install marketplace plugin:
+Requires Claude Code on Linux or macOS. Install marketplace plugin:
 
 ```bash
 pip install agent-status

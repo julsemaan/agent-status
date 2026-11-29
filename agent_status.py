@@ -553,6 +553,10 @@ def cmd_prune(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_run_hook(args: argparse.Namespace) -> int:
+    os.execv(sys.executable, [sys.executable, args.script, *args.args])
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="agent-status", description="Local agent status reference CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -607,6 +611,11 @@ def build_parser() -> argparse.ArgumentParser:
     prune.add_argument("--prune-after", type=int, default=24 * 60 * 60)
     prune.add_argument("--keep-stopped", action="store_true")
     prune.set_defaults(func=cmd_prune)
+
+    run_hook = subparsers.add_parser("run-hook", help="Run a plugin hook script with this CLI's Python")
+    run_hook.add_argument("script")
+    run_hook.add_argument("args", nargs=argparse.REMAINDER)
+    run_hook.set_defaults(func=cmd_run_hook)
 
     return parser
 
