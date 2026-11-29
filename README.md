@@ -116,6 +116,8 @@ claude plugin install agent-status@agent-status
 
 Plugin adds hooks only: no model tools or MCP server. Hooks map prompts and ordinary tools to `working`, `AskUserQuestion`, `ExitPlanMode`, permission dialogs, and trailing assistant questions to `input-required`, active background work at turn end to `submitted`, and ordinary turn completion to task removal (reader-derived idle). Sidecar emits 20-second heartbeats and removes snapshot on session exit.
 
+SDK-embedded Claude sessions, such as pi's claude-bridge, don't publish status because the app embedding them owns the pane.
+
 ## Development
 
 See [`docs/development.md`](docs/development.md) for local setup, Pi extension loading, tests, and builds.
