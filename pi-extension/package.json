@@ -1,6 +1,6 @@
 {
   "name": "agent-status-pi",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "description": "Pi extension for local agent status snapshots",
   "type": "module",
   "main": "index.js",

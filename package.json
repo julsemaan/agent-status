@@ -1,6 +1,6 @@
 {
   "name": "agent-status",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "description": "agent-status standard plus pi extension emitter",
   "private": true,
   "keywords": [
