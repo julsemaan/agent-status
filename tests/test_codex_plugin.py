@@ -17,6 +17,12 @@ SPEC = importlib.util.spec_from_file_location("codex_emitter", ROOT / "codex-plu
 emitter = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(emitter)
 
+EMITTER = '"${CLAUDE_PLUGIN_ROOT:-$PLUGIN_ROOT}/codex-plugin/emitter.py" hook --host-pid "$PPID"'
+HOOK_COMMAND = (
+    f"if command -v agent-status >/dev/null 2>&1; then agent-status run-hook {EMITTER}; rc=$?; "
+    f'[ "$rc" -ne 2 ] && exit "$rc"; fi; exec python3 {EMITTER}'
+)
+
 
 class CodexPluginTests(unittest.TestCase):
     def event(self, name, **fields):
@@ -54,7 +60,7 @@ class CodexPluginTests(unittest.TestCase):
         })
         for groups in hooks["hooks"].values():
             command = groups[0]["hooks"][0]["command"]
-            self.assertEqual(command, 'python3 "${CLAUDE_PLUGIN_ROOT:-$PLUGIN_ROOT}/codex-plugin/emitter.py" hook --host-pid "$PPID"')
+            self.assertEqual(command, HOOK_COMMAND)
             self.assertNotIn("git rev-parse", command)
         self.assertEqual(hooks["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 3)
         self.assertFalse((ROOT / ".codex" / "hooks.json").exists())
@@ -70,9 +76,37 @@ class CodexPluginTests(unittest.TestCase):
         self.assertEqual(host, "codex")
         self.assertEqual(emitter.plugin_data_dir(env, host), Path("/tmp/codex-data"))
 
+    def hook_path(self, bin_dir, cli):
+        """PATH with python3 and an optional agent-status shim that logs its use.
+
+        cli is "current" (supports run-hook), "old" (argparse rejects run-hook) or None.
+        """
+        bin_dir.mkdir()
+        python = bin_dir / "python3"
+        if cli == "current":
+            python.write_text("#!/bin/sh\nexit 1\n")
+            python.chmod(0o755)
+        else:
+            python.symlink_to(sys.executable)
+        if cli:
+            run = (f'exec "{sys.executable}" "{ROOT / "agent_status.py"}" "$@"' if cli == "current"
+                   else 'echo "invalid choice: run-hook" >&2; exit 2')
+            shim = bin_dir / "agent-status"
+            shim.write_text(f'#!/bin/sh\necho "$@" > "{bin_dir}/cli-used"\n{run}\n')
+            shim.chmod(0o755)
+        dirs = [d for d in os.environ.get("PATH", "").split(os.pathsep)
+                if d and not (Path(d) / "agent-status").exists()]
+        return os.pathsep.join([str(bin_dir), *dirs])
+
     def test_hook_executes_outside_git_with_spaced_plugin_root(self):
+        for cli in ("current", "old", None):
+            with self.subTest(cli=cli):
+                self.run_stop_hook(cli)
+
+    def run_stop_hook(self, cli):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
+            path = self.hook_path(base / "bin", cli)
             plugin_root = base / "plugin root with spaces"
             (plugin_root / "codex-plugin").mkdir(parents=True)
             shutil.copy2(ROOT / "codex-plugin" / "emitter.py", plugin_root / "codex-plugin")
@@ -85,9 +119,15 @@ class CodexPluginTests(unittest.TestCase):
             event = self.event("Stop")
             result = subprocess.run(
                 command, shell=True, cwd=cwd, input=json.dumps(event), text=True,
-                capture_output=True, env={**os.environ, "PLUGIN_ROOT": str(plugin_root), "PLUGIN_DATA": str(plugin_data)},
+                capture_output=True, env={**os.environ, "PATH": path, "PLUGIN_ROOT": str(plugin_root),
+                                           "PLUGIN_DATA": str(plugin_data)},
             )
             self.assertEqual(result.returncode, 0, result.stderr)
+            cli_log = base / "bin" / "cli-used"
+            self.assertEqual(cli_log.exists(), cli is not None)
+            if cli:
+                self.assertTrue(cli_log.read_text().startswith("run-hook "))
+                self.assertIn(f"--host-pid {os.getpid()}", cli_log.read_text())
             queued = list(emitter.control_dir(plugin_data, "session/one").glob("events/*.json"))
             self.assertEqual(len(queued), 1)
             self.assertEqual(json.loads(queued[0].read_text())["hook_event_name"], "Stop")
