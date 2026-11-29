@@ -1,6 +1,6 @@
 {
   "name": "agent-status-opencode",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "description": "OpenCode plugin for local agent status snapshots",
   "type": "module",
   "main": "index.js",
