@@ -63,6 +63,11 @@ def detect_host(env: dict[str, str] | os._Environ[str]) -> str:
     return "claude-code" if env.get("CLAUDE_PLUGIN_ROOT") or env.get("CLAUDE_PLUGIN_DATA") else "codex"
 
 
+def is_sdk_embedded(env: dict[str, str] | os._Environ[str], host: str) -> bool:
+    """Claude Code run through the Agent SDK; the embedding app owns the pane's status."""
+    return host == "claude-code" and env.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk")
+
+
 def plugin_data_dir(env: dict[str, str] | os._Environ[str], host: str) -> Path:
     variable = "CLAUDE_PLUGIN_DATA" if host == "claude-code" else "PLUGIN_DATA"
     fallback = Path(env["CLAUDE_PLUGIN_ROOT"]) if host == "claude-code" and env.get("CLAUDE_PLUGIN_ROOT") else PLUGIN_ROOT
@@ -355,6 +360,8 @@ def cmd_hook(args: argparse.Namespace) -> int:
         if not isinstance(session_id, str) or not session_id:
             return 0
         host = detect_host(os.environ)
+        if is_sdk_embedded(os.environ, host):
+            return 0
         plugin_data = plugin_data_dir(os.environ, host)
         tmux = detect_tmux_environment(args.host_pid)
         if tmux:

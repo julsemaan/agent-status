@@ -45,23 +45,36 @@ class ClaudeCodePluginTests(unittest.TestCase):
         self.assertNotIn("commands", manifest)
         self.assertTrue((ROOT / "hooks" / "hooks.json").exists())
 
+    def run_stop_hook(self, base, entrypoint):
+        """Run the packaged Stop hook as Claude Code would; return the number of queued events."""
+        plugin_root = base / "plugin root with spaces"
+        (plugin_root / "codex-plugin").mkdir(parents=True)
+        shutil.copy2(ROOT / "codex-plugin" / "emitter.py", plugin_root / "codex-plugin")
+        shutil.copy2(ROOT / "agent_status.py", plugin_root)
+        plugin_data = base / "plugin data with spaces"
+        hook = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]["Stop"][0]["hooks"][0]
+        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(plugin_root), "CLAUDE_PLUGIN_DATA": str(plugin_data),
+               "CLAUDE_CODE_ENTRYPOINT": entrypoint}
+        result = subprocess.run(hook["command"], shell=True, input=json.dumps(self.event("Stop")), text=True,
+                                capture_output=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return len(list(emitter.control_dir(plugin_data, "claude/session").glob("events/*.json")))
+
     def test_claude_environment_and_spaced_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            plugin_root = base / "plugin root with spaces"
-            (plugin_root / "codex-plugin").mkdir(parents=True)
-            shutil.copy2(ROOT / "codex-plugin" / "emitter.py", plugin_root / "codex-plugin")
-            shutil.copy2(ROOT / "agent_status.py", plugin_root)
-            plugin_data = base / "plugin data with spaces"
-            hook = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]["Stop"][0]["hooks"][0]
-            result = subprocess.run(
-                hook["command"], shell=True, input=json.dumps(self.event("Stop")), text=True,
-                capture_output=True, env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(plugin_root),
-                                           "CLAUDE_PLUGIN_DATA": str(plugin_data)},
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            queued = list(emitter.control_dir(plugin_data, "claude/session").glob("events/*.json"))
-            self.assertEqual(len(queued), 1)
+            self.assertEqual(self.run_stop_hook(Path(tmp), "cli"), 1)
+
+    def test_sdk_embedded_hook_queues_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.run_stop_hook(Path(tmp), "sdk-ts"), 0)
+
+    def test_is_sdk_embedded(self):
+        for entrypoint, expected in (("sdk-ts", True), ("sdk-py", True), ("cli", False)):
+            with self.subTest(entrypoint=entrypoint):
+                env = {"CLAUDE_CODE_ENTRYPOINT": entrypoint}
+                self.assertEqual(emitter.is_sdk_embedded(env, "claude-code"), expected)
+        self.assertFalse(emitter.is_sdk_embedded({}, "claude-code"))
+        self.assertFalse(emitter.is_sdk_embedded({"CLAUDE_CODE_ENTRYPOINT": "sdk-ts"}, "codex"))
 
     def test_claude_data_dir_falls_back_to_plugin_root(self):
         env = {"CLAUDE_PLUGIN_ROOT": "/tmp/claude-plugin"}
