@@ -179,6 +179,7 @@ export default function agentStatusPiExtension(pi) {
   let coreTask = undefined; // active prompt-derived task only
   let goal = undefined; // first-prompt durable session intent
   let bridgeData = undefined; // from agent-status:profile event
+  let publishedTask = undefined;
   let promptSequence = 0;
   let activeTaskSequence = undefined;
   let goalSequence = undefined;
@@ -190,7 +191,12 @@ export default function agentStatusPiExtension(pi) {
     let record = current;
 
     record = withGoal(record, goal);
-    record = withTask(record, bridgeData?.task || coreTask || undefined);
+    const task = bridgeData?.task || coreTask;
+    const nextTask = task && {
+      ...task,
+      status_timestamp: task.state === publishedTask?.state ? publishedTask.status_timestamp : nowUtc(),
+    };
+    record = withTask(record, nextTask);
 
     const xMeta = { ...bridgeData?.x_meta };
     delete xMeta.tmux_socket;
@@ -200,6 +206,7 @@ export default function agentStatusPiExtension(pi) {
     else delete record.x_meta;
 
     writeStatusFile(statusPath, record);
+    publishedTask = nextTask;
   };
   const touch = (patch = {}) => {
     if (!enabled) return;
@@ -254,6 +261,7 @@ export default function agentStatusPiExtension(pi) {
     coreTask = undefined;
     goal = undefined;
     bridgeData = undefined;
+    publishedTask = undefined;
     promptSequence = 0;
     activeTaskSequence = undefined;
     goalSequence = undefined;
@@ -311,7 +319,6 @@ export default function agentStatusPiExtension(pi) {
     const task = {
       state: "working",
       summary: fallbackSummary,
-      status_timestamp: nowUtc(),
       ...(contextId ? { context_id: contextId } : {}),
     };
     setCoreTask(task, sequence);
@@ -319,7 +326,7 @@ export default function agentStatusPiExtension(pi) {
     summaryPromise.then(llmSummary => {
       if (!llmSummary || llmSummary === fallbackSummary) return;
       if (!enabled || sessionSequence !== currentSessionSequence || activeTaskSequence !== sequence || !coreTask) return;
-      setCoreTask({ ...task, summary: llmSummary, status_timestamp: nowUtc() }, sequence);
+      setCoreTask({ ...task, summary: llmSummary }, sequence);
     });
   });
 
@@ -332,10 +339,7 @@ export default function agentStatusPiExtension(pi) {
   });
 
   pi.on("agent_settled", async () => {
-    if (!enabled) return;
     setCoreTask(undefined);
-    current = updateRuntime(current);
-    flush();
   });
 
   pi.on("session_shutdown", async () => {
@@ -344,6 +348,7 @@ export default function agentStatusPiExtension(pi) {
     coreTask = undefined;
     goal = undefined;
     bridgeData = undefined;
+    publishedTask = undefined;
     activeTaskSequence = undefined;
     goalSequence = undefined;
     fs.rmSync(statusPath, { force: true });

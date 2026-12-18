@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import agentStatusPiExtension from "../index.js";
+import agentStatusPiExtension, { HEARTBEAT_INTERVAL_MS } from "../index.js";
 
 function createMockPi() {
   const lifecycleHandlers = new Map();
@@ -61,6 +61,77 @@ function restoreEnv(name, value) {
   if (value === undefined) delete process.env[name];
   else process.env[name] = value;
 }
+
+test("composite: task timestamp changes only when the published state changes", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: new Date("2026-01-01T00:00:00Z") });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-comp-"));
+  const prev = process.env.AGENT_STATUS_DIR;
+  process.env.AGENT_STATUS_DIR = tmp;
+
+  const { pi, lifecycleHandlers } = createMockPi();
+  const summary = deferred();
+  const ctx = testCtx("continuous-working", {
+    agentStatusSummarize: prompt => prompt === "Fix timer" ? summary.promise : undefined,
+  });
+  const emit = task => pi.events.emit("agent-status:profile", { task });
+  const subagent = { state: "working", summary: "Background subagent" };
+  const expectTask = (state, timestamp, text) => {
+    const { task, runtime } = readStatusFile(tmp);
+    assert.equal(task.state, state);
+    assert.equal(task.status_timestamp, timestamp);
+    assert.equal(task.summary, text);
+    return runtime.updated_at;
+  };
+
+  try {
+    agentStatusPiExtension(pi);
+    await lifecycleHandlers.get("session_start")({}, ctx);
+    await lifecycleHandlers.get("before_agent_start")({ prompt: "Fix timer" }, ctx);
+    const started = "2026-01-01T00:00:00Z";
+    expectTask("working", started, "Fix timer");
+
+    t.mock.timers.tick(1_000);
+    summary.resolve("Fix the working timer");
+    await flushAsync();
+    expectTask("working", started, "Fix the working timer");
+
+    t.mock.timers.tick(1_000);
+    emit(subagent);
+    expectTask("working", started, subagent.summary);
+    await lifecycleHandlers.get("agent_settled")({}, ctx);
+    let updatedAt = expectTask("working", started, subagent.summary);
+    for (let i = 0; i < 2; i++) {
+      t.mock.timers.tick(HEARTBEAT_INTERVAL_MS);
+      const next = expectTask("working", started, subagent.summary);
+      assert.ok(next > updatedAt);
+      updatedAt = next;
+    }
+
+    emit(undefined);
+    assert.equal("task" in readStatusFile(tmp), false);
+    t.mock.timers.tick(1_000);
+    await lifecycleHandlers.get("before_agent_start")({ prompt: "Next task" }, ctx);
+    expectTask("working", "2026-01-01T00:00:43Z", "Next task");
+
+    t.mock.timers.tick(1_000);
+    emit({ state: "input-required", summary: "Waiting for user" });
+    expectTask("input-required", "2026-01-01T00:00:44Z", "Waiting for user");
+    t.mock.timers.tick(1_000);
+    emit(undefined);
+    expectTask("working", "2026-01-01T00:00:45Z", "Next task");
+
+    t.mock.timers.tick(1_000);
+    const nextCtx = testCtx("continuous-working-next-session");
+    await lifecycleHandlers.get("session_start")({}, nextCtx);
+    assert.equal("task" in readStatusFile(tmp), false);
+    await lifecycleHandlers.get("before_agent_start")({ prompt: "New session" }, nextCtx);
+    expectTask("working", "2026-01-01T00:00:46Z", "New session");
+  } finally {
+    await lifecycleHandlers.get("session_shutdown")?.();
+    restoreEnv("AGENT_STATUS_DIR", prev);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
 
 test("composite: first prompt sets goal and active task", async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-comp-"));
