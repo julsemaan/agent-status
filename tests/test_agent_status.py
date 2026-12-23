@@ -86,6 +86,35 @@ class AgentStatusTests(unittest.TestCase):
         errors = agent_status.validate_payload(payload)
         self.assertTrue(any("goal.updated_at" in error for error in errors))
 
+    def test_runtime_started_at_validation(self):
+        def errors_for(started_at):
+            return agent_status.validate_payload({
+                "schema_version": agent_status.SCHEMA_VERSION,
+                "agent_id": "pi-1",
+                "agent_name": "pi",
+                "runtime": {"lifecycle": "running", "updated_at": "2026-06-20T16:45:00Z", "started_at": started_at},
+            })
+
+        self.assertEqual(errors_for("2026-06-20T16:30:00Z"), [])
+        for bad in ("bad", "2026-06-20T16:30:00", 123, ""):
+            with self.subTest(started_at=bad):
+                self.assertTrue(any("runtime.started_at" in error for error in errors_for(bad)))
+
+    def test_cli_emit_started_at(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status_dir = Path(tmp)
+            args = ["emit", "--status-dir", str(status_dir), "--agent-id", "pi-1", "--agent-name", "pi",
+                    "--lifecycle", "running"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(agent_status.main([*args, "--started-at", "2026-06-20T16:30:00Z"]), 0)
+            record = json.loads((status_dir / "pi-1.json").read_text())
+            self.assertEqual(record["runtime"]["started_at"], "2026-06-20T16:30:00Z")
+
+            stderr = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+                self.assertEqual(agent_status.main([*args, "--started-at", "yesterday"]), 1)
+            self.assertIn("runtime.started_at", stderr.getvalue())
+
     def test_partial_goal_rejected(self):
         payload = {
             "schema_version": agent_status.SCHEMA_VERSION,

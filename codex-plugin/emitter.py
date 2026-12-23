@@ -127,7 +127,8 @@ class SessionState:
         self.model: str | None = None
         self.permission_mode: str | None = None
         self.tmux: dict[str, str] | None = None
-        self.updated_at = now_utc()
+        self.started_at = now_utc()
+        self.updated_at = self.started_at
         self.last_activity_at: str | None = None
         self.started = False
         self.shutdown = False
@@ -249,6 +250,7 @@ class SessionState:
     def payload(self) -> dict[str, Any]:
         runtime: dict[str, Any] = {
             "lifecycle": "running",
+            "started_at": self.started_at,
             "updated_at": self.updated_at,
             "pid": self.host_pid,
         }

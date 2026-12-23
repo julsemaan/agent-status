@@ -85,6 +85,7 @@ export async function AgentStatusPlugin({ client, directory, project } = {}) {
       agent_name: "opencode",
       runtime: {
         lifecycle: "running",
+        started_at: state.startedAt,
         updated_at: time,
         pid: process.pid,
         workspace: path.resolve(directory || process.cwd()),
@@ -115,7 +116,8 @@ export async function AgentStatusPlugin({ client, directory, project } = {}) {
   };
 
   const agentId = createAgentId();
-  const processState = { agentId, file: path.join(statusDir, `${agentId}.json`) };
+  // New chats reuse this entry, so started_at survives /new.
+  const processState = { agentId, startedAt: nowUtc(), file: path.join(statusDir, `${agentId}.json`) };
   flush(processState);
   processState.heartbeat = setInterval(() => flush(processState), HEARTBEAT_INTERVAL_MS);
   processState.heartbeat.unref?.();

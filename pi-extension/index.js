@@ -43,9 +43,10 @@ export function buildStatusPath(agentId, env = process.env, homeDir = os.homedir
   return path.join(getStatusDir(env, homeDir), `${sanitizeAgentId(agentId)}.json`);
 }
 
-export function buildBaseRecord({ agentId, workspace, pid = process.pid, lifecycle = "running", now = nowUtc() }) {
+export function buildBaseRecord({ agentId, workspace, pid = process.pid, lifecycle = "running", now = nowUtc(), startedAt = now }) {
   const runtime = {
     lifecycle,
+    started_at: startedAt,
     updated_at: now,
     pid,
   };
@@ -167,13 +168,16 @@ export default function agentStatusPiExtension(pi) {
   if (pi[EXTENSION_LOADED]) return;
   pi[EXTENSION_LOADED] = true;
 
+  // Stamped per extension instance: in-process subagents share the process, so
+  // process start time would tie them with their parent.
+  const startedAt = nowUtc();
   const ownerId = crypto.randomUUID();
   const agentId = createSessionAgentId();
   const statusPath = buildStatusPath(agentId);
   let heartbeat = undefined;
   let activeSessionKey = undefined;
   let enabled = false;
-  let current = buildBaseRecord({ agentId });
+  let current = buildBaseRecord({ agentId, startedAt });
 
   // -- Composable task sources --
   let coreTask = undefined; // active prompt-derived task only
@@ -277,6 +281,7 @@ export default function agentStatusPiExtension(pi) {
 
     current = buildBaseRecord({
       agentId,
+      startedAt,
       workspace: ctx.cwd,
       lifecycle: "running",
     });
