@@ -74,6 +74,7 @@ This model supports multiple simultaneous sessions of the same agent family by u
   "agent_name": "pi",
   "runtime": {
     "lifecycle": "running",
+    "started_at": "2026-06-20T16:30:00Z",
     "updated_at": "2026-06-20T16:45:00Z",
     "last_activity_at": "2026-06-20T16:44:52Z",
     "pid": 12345,
@@ -116,6 +117,7 @@ Required runtime fields:
 - `runtime.updated_at`
 
 Optional fields:
+- `runtime.started_at`
 - `runtime.last_activity_at`
 - `runtime.pid`
 - `runtime.workspace`
@@ -130,6 +132,7 @@ Optional fields:
 - `agent_id`: unique local identifier for one running agent instance
 - `agent_name`: human-recognizable agent or program name
 - `runtime.updated_at`: timestamp of the latest heartbeat or state update
+- `runtime.started_at`: when this agent instance started; set once and never changed while it runs (not on heartbeats, task changes, `/new` or resume). Consumers use it to pick the earliest agent when several share a tmux pane
 - `runtime.last_activity_at`: time of the last meaningful work activity, if known
 - `runtime.workspace`: absolute path preferred
 - `goal`: durable session-level intent snapshot, usually seeded from first prompt

@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import agent_status
 
@@ -114,6 +115,21 @@ class ClaudeCodePluginTests(unittest.TestCase):
             self.assertIn("goal", resumed.payload())
             resumed.apply(self.event("SessionStart", source="clear"))
             self.assertNotIn("goal", resumed.payload())
+
+    def test_started_at_is_fixed_across_heartbeats_and_task_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(emitter, "now_utc", return_value="2026-06-20T16:45:00Z"):
+                state = self.state(Path(tmp))
+            with mock.patch.object(emitter, "now_utc", return_value="2026-06-20T16:50:00Z"):
+                state.apply(self.event("SessionStart", source="startup"))
+                state.apply(self.event("UserPromptSubmit", prompt_id="p1", prompt="Build Claude support"))
+                state.apply(self.event("PreToolUse", prompt_id="p1", tool_name="AskUserQuestion"))
+                state.heartbeat()
+                state.apply(self.event("Stop", prompt_id="p1", last_assistant_message="Done"))
+                state.apply(self.event("SessionStart", source="resume"))
+            runtime = state.payload()["runtime"]
+            self.assertEqual(runtime["started_at"], "2026-06-20T16:45:00Z")
+            self.assertEqual(runtime["updated_at"], "2026-06-20T16:50:00Z")
 
     def test_stop_preserves_real_background_work_as_submitted(self):
         with tempfile.TemporaryDirectory() as tmp:

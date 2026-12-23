@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 import agentStatusPiExtension, {
+  HEARTBEAT_INTERVAL_MS,
   SCHEMA_VERSION,
   buildBaseRecord,
   buildStatusPath,
@@ -55,6 +56,7 @@ test("buildBaseRecord creates minimal valid record", () => {
     agent_name: "pi",
     runtime: {
       lifecycle: "running",
+      started_at: "2026-06-20T16:45:00Z",
       updated_at: "2026-06-20T16:45:00Z",
       pid: 12,
       workspace: path.resolve("/work"),
@@ -361,6 +363,81 @@ test("extension agent_settled clears task but keeps goal", async () => {
     assert.equal("task" in record, false);
 
     await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx);
+  } finally {
+    if (previous === undefined) delete process.env.AGENT_STATUS_DIR;
+    else process.env.AGENT_STATUS_DIR = previous;
+  }
+});
+
+test("extension started_at is fixed per instance across heartbeats, tasks and session switches", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.parse("2026-06-20T16:45:00Z") });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-ext-"));
+  const previous = process.env.AGENT_STATUS_DIR;
+  process.env.AGENT_STATUS_DIR = tmp;
+
+  const handlers = new Map();
+  const pi = { on(event, handler) { handlers.set(event, handler); } };
+  const readRecord = () => {
+    const files = fs.readdirSync(tmp);
+    assert.equal(files.length, 1);
+    return JSON.parse(fs.readFileSync(path.join(tmp, files[0]), "utf8"));
+  };
+  const firstCtx = { cwd: "/work/first", sessionManager: { getSessionFile: () => "/tmp/started-first.jsonl" } };
+  const secondCtx = { cwd: "/work/second", sessionManager: { getSessionFile: () => "/tmp/started-second.jsonl" } };
+
+  try {
+    agentStatusPiExtension(pi);
+    t.mock.timers.tick(5_000);
+    await handlers.get("session_start")({ reason: "startup" }, firstCtx);
+    assert.equal(readRecord().runtime.started_at, "2026-06-20T16:45:00Z");
+
+    t.mock.timers.tick(1_000);
+    await handlers.get("before_agent_start")({ prompt: "do work" }, { ...firstCtx, agentStatusSummarize: () => undefined });
+    t.mock.timers.tick(HEARTBEAT_INTERVAL_MS);
+    let record = readRecord();
+    assert.equal(record.task.state, "working");
+    assert.notEqual(record.runtime.updated_at, record.runtime.started_at);
+    assert.equal(record.runtime.started_at, "2026-06-20T16:45:00Z");
+
+    await handlers.get("agent_settled")({}, firstCtx);
+    await handlers.get("session_start")({ reason: "new" }, secondCtx);
+    assert.equal(readRecord().runtime.started_at, "2026-06-20T16:45:00Z");
+
+    await handlers.get("session_shutdown")({ reason: "quit" }, secondCtx);
+  } finally {
+    if (previous === undefined) delete process.env.AGENT_STATUS_DIR;
+    else process.env.AGENT_STATUS_DIR = previous;
+  }
+});
+
+test("extension instances created later in the same process get later started_at", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-06-20T16:45:00Z") });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agent-status-ext-"));
+  const previous = process.env.AGENT_STATUS_DIR;
+  process.env.AGENT_STATUS_DIR = tmp;
+
+  const start = async (sessionFile) => {
+    const handlers = new Map();
+    agentStatusPiExtension({ on(event, handler) { handlers.set(event, handler); } });
+    const ctx = { cwd: "/work/tree", sessionManager: { getSessionFile: () => sessionFile } };
+    return { handlers, ctx };
+  };
+
+  try {
+    const parent = await start("/tmp/parent.jsonl");
+    t.mock.timers.tick(3_000);
+    const child = await start("/tmp/child.jsonl");
+    await child.handlers.get("session_start")({ reason: "startup" }, child.ctx);
+    await parent.handlers.get("session_start")({ reason: "startup" }, parent.ctx);
+
+    const startedAt = fs.readdirSync(tmp)
+      .map(file => JSON.parse(fs.readFileSync(path.join(tmp, file), "utf8")))
+      .map(record => record.runtime.started_at)
+      .sort();
+    assert.deepEqual(startedAt, ["2026-06-20T16:45:00Z", "2026-06-20T16:45:03Z"]);
+
+    await parent.handlers.get("session_shutdown")({ reason: "quit" }, parent.ctx);
+    await child.handlers.get("session_shutdown")({ reason: "quit" }, child.ctx);
   } finally {
     if (previous === undefined) delete process.env.AGENT_STATUS_DIR;
     else process.env.AGENT_STATUS_DIR = previous;

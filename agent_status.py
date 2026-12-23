@@ -131,6 +131,8 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
         },
     }
     runtime = payload["runtime"]
+    if args.started_at:
+        runtime["started_at"] = args.started_at
     if args.last_activity_at:
         runtime["last_activity_at"] = args.last_activity_at
     if args.pid is not None:
@@ -226,7 +228,7 @@ def validate_payload(payload: Any) -> list[str]:
                 parse_timestamp(updated_at)
             except ValidationError as exc:
                 errors.append(str(exc))
-        for field in ["last_activity_at"]:
+        for field in ["started_at", "last_activity_at"]:
             if field in runtime:
                 try:
                     parse_timestamp(runtime[field])
@@ -568,6 +570,7 @@ def build_parser() -> argparse.ArgumentParser:
     emit.add_argument("--workspace")
     emit.add_argument("--pid", type=int)
     emit.add_argument("--updated-at")
+    emit.add_argument("--started-at")
     emit.add_argument("--last-activity-at")
     emit.add_argument("--goal-summary")
     emit.add_argument("--goal-updated-at")

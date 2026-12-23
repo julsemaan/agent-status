@@ -262,6 +262,22 @@ class CodexPluginTests(unittest.TestCase):
             self.assertEqual(state.payload()["runtime"]["updated_at"], "2999-01-01T00:00:00Z")
             self.assertEqual(state.payload()["runtime"]["last_activity_at"], activity)
 
+    def test_started_at_is_fixed_across_heartbeats_and_task_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(emitter, "now_utc", return_value="2026-06-20T16:45:00Z"):
+                state = emitter.SessionState("codex-" + "a" * 32, 1, Path(tmp))
+            with mock.patch.object(emitter, "now_utc", return_value="2026-06-20T16:50:00Z"):
+                state.apply(self.event("SessionStart", source="startup"))
+                state.apply(self.event("UserPromptSubmit", turn_id="1", prompt="Build thing"))
+                state.apply(self.event("PermissionRequest", turn_id="1"))
+                state.heartbeat()
+                state.apply(self.event("Stop", turn_id="1", last_assistant_message="Done."))
+                state.apply(self.event("SessionStart", source="clear"))
+            runtime = state.payload()["runtime"]
+            self.assertEqual(runtime["started_at"], "2026-06-20T16:45:00Z")
+            self.assertEqual(runtime["updated_at"], "2026-06-20T16:50:00Z")
+            self.assertEqual(agent_status.validate_payload(state.payload()), [])
+
     def test_duplicate_ownership_and_shutdown_cleanup(self):
         with tempfile.TemporaryDirectory() as tmp:
             data, statuses = Path(tmp) / "data", Path(tmp) / "statuses"

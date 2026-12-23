@@ -217,3 +217,25 @@ test("tool activity, status, assistant questions, and cleanup", async () => {
   } finally { await h.hooks.dispose(); h.restore(); }
   assert.equal(HEARTBEAT_INTERVAL_MS, 20_000);
 });
+
+test("started_at is fixed across heartbeats, tasks and new chats", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.parse("2026-06-20T16:45:00Z") });
+  const h = await harness();
+  try {
+    assert.equal(readOnly(h.dir).runtime.started_at, "2026-06-20T16:45:00Z");
+    t.mock.timers.tick(5_000);
+    await h.event("session.created", { info: { id: "s1" } });
+    await h.hooks["chat.message"]({ sessionID: "s1" }, { message: { role: "user" }, parts: [{ type: "text", text: "Build thing" }] });
+    t.mock.timers.tick(HEARTBEAT_INTERVAL_MS);
+    let record = readOnly(h.dir);
+    assert.equal(record.task.state, "working");
+    assert.equal(record.runtime.updated_at, "2026-06-20T16:45:25Z");
+    assert.equal(record.runtime.started_at, "2026-06-20T16:45:00Z");
+
+    await h.event("session.idle", { sessionID: "s1" });
+    await h.event("session.created", { info: { id: "s2" } });
+    record = readOnly(h.dir);
+    assert.equal(record.x_meta.opencode.session_id, "s2");
+    assert.equal(record.runtime.started_at, "2026-06-20T16:45:00Z");
+  } finally { await h.hooks.dispose(); h.restore(); }
+});
